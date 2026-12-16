@@ -483,6 +483,16 @@ kbd{background:#fff;border:1px solid var(--gris-borde);border-bottom-width:2px;b
   #mod-inicio .modulos-grid{grid-template-columns:1fr;}
   .toolbar input[type="text"]{width:120px;}
 }
+
+/* ---- Materiales: selector de disciplina ---- */
+.disciplina-bar{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;background:#eef5ff;border:1px solid #b9d4f8;border-radius:6px;padding:12px 14px;margin:0 0 12px;}
+.disciplina-bar .disc-sel{flex:0 1 320px;min-width:240px;}
+.disciplina-bar label{display:block;font-size:12.5px;font-weight:600;color:var(--azul-header);margin-bottom:4px;}
+.disciplina-bar select{width:100%;padding:7px 9px;border:1px solid var(--azul-header);border-radius:4px;font-size:13px;background:#fff;font-family:var(--font-ui);}
+.disciplina-bar .disc-cols{flex:1 1 320px;min-width:0;}
+.disciplina-bar .disc-cols-titulo{font-size:12px;color:var(--texto-secundario);margin-bottom:4px;}
+.disciplina-bar .disc-vacio{font-size:12px;color:var(--texto-secundario);}
+.col-pill{display:inline-block;background:#fff;color:var(--azul-header);border:1px solid #c5daf6;border-radius:4px;padding:2px 8px;font-size:12px;margin:2px 4px 2px 0;}
 </style>
 </head>
 <body>
@@ -1095,11 +1105,11 @@ async function guardarDatosInicio(){
 // BANNER DE ÚLTIMA SUBIDA
 // ============================================================
 
-async function obtenerUltimoArchivo(modulo) {
+async function obtenerUltimoArchivo(modulo, disciplina) {
   const proyectoId = getProyectoId();
   if (!proyectoId) return null;
   try {
-    const url = `${GATE_API_URL}/ultimo_archivo?proyecto_id=${encodeURIComponent(proyectoId)}&modulo=${encodeURIComponent(modulo)}&_t=${Date.now()}`;
+    const url = `${GATE_API_URL}/ultimo_archivo?proyecto_id=${encodeURIComponent(proyectoId)}&modulo=${encodeURIComponent(modulo)}${disciplina ? "&disciplina=" + encodeURIComponent(disciplina) : ""}&_t=${Date.now()}`;
     const resp = await fetch(url, { cache: "no-store" });
     if (!resp.ok) return null;
     const data = await resp.json();
@@ -1109,11 +1119,17 @@ async function obtenerUltimoArchivo(modulo) {
   }
 }
 
-async function actualizarBannerUltimaSubida(modulo) {
+async function actualizarBannerUltimaSubida(modulo, disciplina) {
   const modKey = (typeof MODULOS !== "undefined" && Object.keys(MODULOS).find(k => (MODULOS[k].endpoint || k) === modulo)) || modulo;
   const banner = document.getElementById(`ultima-subida-${modKey}`) || document.getElementById(`ultima-subida-${modulo}`);
   if (!banner) return;
-  const info = await obtenerUltimoArchivo(modulo);
+  const defMod = (typeof MODULOS !== "undefined") ? MODULOS[modKey] : null;
+  if (defMod && defMod.disciplinas && !disciplina) {
+    banner.classList.add("sin-archivo");
+    banner.innerHTML = `<span class="ico">⚠️</span> Elige una disciplina para ver su último archivo.`;
+    return;
+  }
+  const info = await obtenerUltimoArchivo(modulo, disciplina);
   if (!info || !info.archivo) {
     banner.classList.add("sin-archivo");
     banner.innerHTML = `<span class="ico">⚠️</span> Aún no hay archivos subidos para este módulo.`;
@@ -1125,7 +1141,7 @@ async function actualizarBannerUltimaSubida(modulo) {
   const fecha = info.fecha_actualizacion ? new Date(info.fecha_actualizacion).toLocaleString('es-MX') : '';
   const consec = info.consecutivo ? String(info.consecutivo).padStart(3, "0") : "";
   const partes = [info.admin_archivo, info.usuario_archivo].filter(Boolean).join(" + ");
-  banner.innerHTML = `<span class="ico">📄</span> Proyecto: <b>${proyectoNombre} (ID: ${proyectoId})</b> | Módulo: <b>${modulo}</b> | Archivo actual: <b>${info.archivo}</b> (consecutivo <b>${consec}</b>)${partes ? " = " + partes : ""} <span class="fecha">${fecha ? '— ' + fecha : ''}</span>`;
+  banner.innerHTML = `<span class="ico">📄</span> Proyecto: <b>${proyectoNombre} (ID: ${proyectoId})</b> | Módulo: <b>${modulo}${disciplina ? " / " + disciplina : ""}</b> | Archivo actual: <b>${info.archivo}</b> (consecutivo <b>${consec}</b>)${partes ? " = " + partes : ""} <span class="fecha">${fecha ? '— ' + fecha : ''}</span>`;
 }
 </script>
 
@@ -1164,6 +1180,45 @@ const CONCEPTOS_CUADRO = [
   { concepto: "COSTO CONSTRUCCION", unidad: "M2" },
   { concepto: "COSTO URBANIZACION", unidad: "M2" }
 ];
+
+// ---- Materiales por disciplina (cada disciplina = su propio archivo en Supabase) ----
+const NUM_KEYS_MATERIALES = new Set([
+  "largo","alto","ancho","espesor","aream2","pu","costototal","cantidad","longitud",
+  "acerokg","cimbram2","concretom3","costoacero","costocimbra","costoconcreto",
+  "pesounitariokgml","longitudm","anchom","espesormm","pesototalkg","costofabr","costomontaje",
+  "costomaterial","costoinstalacion","costoequipo","costomo"
+]);
+
+const DISCIPLINAS_MATERIALES_DEF = [
+  {id:"acabados", label:"Acabados", cols:["Número","Type Name","Largo","Alto","Ancho","Área (M2)","P.U.","Costo Total"]},
+  {id:"albanilerias", label:"Albañilerías", cols:["Número","Type Name","Largo","Alto","Espesor","Área (M2)","P.U.","Costo Total"]},
+  {id:"cctv", label:"CCTV", cols:["Número","Type Name","Unidad","Diametro","Longitud","Cantidad","P.U.","Costo Total"]},
+  {id:"estructura_concreto", label:"Estructura Concreto", cols:["Número","Type Name","Largo","Alto","Ancho","Acero (kg)","Cimbra (M2)","Concreto (M3)","Costo Acero","Costo Cimbra","Costo Concreto"]},
+  {id:"estructura_metalica", label:"Estructura Metalica", cols:["Número","Type Name","unidad","cantidad","Peso Unitario (kg/ml)","Longitud (m)","Ancho (m)","Espesor (mm)","Peso total (kg)","Costo Fabr.","Costo Montaje"]},
+  {id:"hvac", label:"HVAC", cols:["Número","Type Name","Unidad","Cantidad","Caracteristicas","Aislamiento","Longitud (m)","Costo Material","Costo Instalacion","Costo Total"]},
+  {id:"instalacion_hidraulica", label:"Instalación Hidráulica", cols:["Número","Type Name","Unidad","Diametro","Longitud","Cantidad","P.U.","Costo Total"]},
+  {id:"instalacion_sanitaria", label:"Instalación Sanitaria", cols:["Número","Type Name","Unidad","Diametro","Longitud","Cantidad","P.U.","Costo Total"]},
+  {id:"instalacion_electrica", label:"Instalación Eléctrica", cols:["Número","Type Name","Unidad","Cantidad","Especificación","Calibre","Longitud","Costo Material","Costo Instalacion","Costo total"]},
+  {id:"pci", label:"P.C.I.", cols:["Número","Type Name","Unidad","Diametro","Longitud","Cantidad","P.U.","Costo Total"]},
+  {id:"refrigeracion_comercial", label:"Refrigeración Comercial", cols:["Número","Type Name","Unidad","Cantidad","Caracteristicas","Aislamiento","Longitud (m)","Costo Material","Costo Instalacion","Costo Total"]},
+  {id:"terracerias", label:"Terracerías", cols:["Número","Type Name","Unidad","Cantidad","Caracteristicas","Costo Material","Costo Equipo","Costo M.O.","Costo Total"]}
+];
+
+const DISCIPLINAS_MATERIALES = {};
+DISCIPLINAS_MATERIALES_DEF.forEach(d => {
+  DISCIPLINAS_MATERIALES[d.id] = {
+    label: d.label,
+    columnas: d.cols.map(l => {
+      const key = normClave(l);
+      const col = { key, label: l };
+      if (key === "numero") col.esLlave = true;
+      else if (NUM_KEYS_MATERIALES.has(key)) col.tipo = "num";
+      return col;
+    }),
+    datos: []
+  };
+});
+const SIN_DISCIPLINA_DATOS = [];
 
 const MODULOS = {
   costo_plan: {
@@ -1232,17 +1287,10 @@ const MODULOS = {
   materiales: {
     label:"Materiales",
     endpoint:"materiales",
-    columnas:[
-      {key:"id", label:"ID", hidden:true},
-      {key:"numero", label:"Número", esLlave:true},
-      {key:"categoria", label:"Categoría", tipo:"select", opciones:["Terracerías","Obra Negra - Cimentación","Obra Negra - Edificación"]},
-      {key:"concepto", label:"Concepto"},
-      {key:"unidad", label:"Unidad", tipo:"select", opciones:["m3","m2","kg","ton","pza","ml"]},
-      {key:"cantidad", label:"Cantidad", tipo:"num"},
-      {key:"costo_unitario", label:"Costo Unitario", tipo:"num"},
-      {key:"costo_total", label:"Costo Total", tipo:"num", calculado:(r)=> (Number(r.cantidad)||0)*(Number(r.costo_unitario)||0)},
-    ],
-    datos:[]
+    disciplinas: DISCIPLINAS_MATERIALES,
+    discActiva: "",
+    get columnas(){ const d = this.disciplinas[this.discActiva]; return d ? d.columnas : []; },
+    get datos(){ const d = this.disciplinas[this.discActiva]; return d ? d.datos : SIN_DISCIPLINA_DATOS; }
   },
   mano_obra: {
     label:"Mano de Obra",
@@ -1579,6 +1627,25 @@ function money(n){
   return Number(n).toLocaleString("es-MX",{maximumFractionDigits:2});
 }
 
+function barraDisciplinasHTML(modKey){
+  const mod = MODULOS[modKey];
+  const ids = Object.keys(mod.disciplinas);
+  const opts = ids.map(id => `<option value="${id}">${mod.disciplinas[id].label}</option>`).join("");
+  return `
+      <div class="disciplina-bar" id="disciplina-bar-${modKey}">
+        <div class="disc-sel">
+          <label for="select-disciplina-${modKey}">Disciplina de ${mod.label} (${ids.length})</label>
+          <select id="select-disciplina-${modKey}" onchange="cambiarDisciplina('${modKey}', this.value)">
+            <option value="">-- Selecciona una disciplina --</option>${opts}
+          </select>
+        </div>
+        <div class="disc-cols">
+          <div class="disc-cols-titulo">Columnas de la disciplina:</div>
+          <div id="chips-disciplina-${modKey}"><span class="disc-vacio">Elige una disciplina para cargar sus columnas en la tabla.</span></div>
+        </div>
+      </div>`;
+}
+
 function construirModuloHTML(modKey){
   const mod = MODULOS[modKey];
   if(!mod) return "";
@@ -1643,8 +1710,9 @@ function construirModuloHTML(modKey){
         <span class="ico">⚠️</span> Cargando último archivo…
       </div>
       <div class="info-banner">
-        Este módulo alimenta su propio archivo (<b>${(mod.endpoint||modKey)}.csv</b>) en el reporte de Power BI.
+        Este módulo alimenta su propio archivo (<b id="nombre-archivo-${modKey}">${(mod.endpoint||modKey)}.csv</b>) en el reporte de Power BI.
       </div>
+      ${mod.disciplinas ? barraDisciplinasHTML(modKey) : ""}
       <div class="toolbar">
         <button onclick="agregarFila('${modKey}')">➕ Nueva fila</button>
         <button onclick="eliminarUltimaFila('${modKey}')">🗑 Eliminar última fila</button>
@@ -1655,7 +1723,7 @@ function construirModuloHTML(modKey){
       </div>
       <div class="grid-wrap">
         <table class="grid" id="grid-${modKey}">
-          <thead><tr>${cols.map(c=>`<th${c.tipo==='num'?' class="num"':''}>${c.label}</th>`).join("")}</tr></thead>
+          <thead id="thead-${modKey}"><tr>${cols.map(c=>`<th${c.tipo==='num'?' class="num"':''}>${c.label}</th>`).join("")}</tr></thead>
           <tbody id="body-${modKey}"></tbody>
         </table>
       </div>
@@ -1682,6 +1750,16 @@ function renderModulo(modKey){
   const tbody = document.getElementById("body-"+modKey);
   if(!tbody) return;
   tbody.innerHTML = "";
+  if(mod.disciplinas){
+    const thead = document.getElementById("thead-"+modKey);
+    if(thead) thead.innerHTML = `<tr>${cols.map(c=>`<th${c.tipo==='num'?' class="num"':''}>${c.label}</th>`).join("")}</tr>`;
+    if(!mod.discActiva){
+      tbody.innerHTML = `<tr><td class="cell readonly" style="padding:16px;color:var(--texto-secundario);">Elige una disciplina para ver y capturar sus datos.</td></tr>`;
+      const c0 = document.getElementById("count-"+modKey); if(c0) c0.textContent = "0 registros";
+      const v0 = document.getElementById("visible-"+modKey); if(v0) v0.textContent = 0;
+      return;
+    }
+  }
   const allData = mod.datos;
   allData.forEach((row, ridx)=>{
     const tr = document.createElement("tr");
@@ -1763,17 +1841,71 @@ function renderSubtab(modKey, stKey){
   if(visibleEl) visibleEl.textContent = st.datos.length;
 }
 
+// "1,500" o "$1,500.50" -> 1500 / 1500.5 (antes la celda se quedaba en blanco al salir de ella)
+function limpiarNumero(valor){
+  const s = String(valor ?? "").replace(/[$,\s]/g, "");
+  if(s === "") return "";
+  const n = Number(s);
+  return isNaN(n) ? valor : n;
+}
+
+function valorCelda(cols, key, val){
+  const col = (cols || []).find(c => c.key === key);
+  return (col && col.tipo === "num") ? limpiarNumero(val) : val;
+}
+
 function actualizarCelda(modKey, ridx, key, val){
-  MODULOS[modKey].datos[ridx][key] = val;
+  const mod = MODULOS[modKey];
+  mod.datos[ridx][key] = valorCelda(mod.columnas, key, val);
   renderModulo(modKey);
 }
 
 function actualizarCeldaSubtab(modKey, stKey, ridx, key, val){
-  MODULOS[modKey].subtabs[stKey].datos[ridx][key] = val;
+  const st = MODULOS[modKey].subtabs[stKey];
+  st.datos[ridx][key] = valorCelda(st.columnas, key, val);
   renderSubtab(modKey, stKey);
 }
 
+// ---- Materiales: elegir disciplina ----
+function exigirDisciplina(modKey){
+  const mod = MODULOS[modKey];
+  if(mod && mod.disciplinas && !mod.discActiva){
+    alert("⚠️ Primero elige una disciplina en el desplegable.");
+    return false;
+  }
+  return true;
+}
+
+function claveCargaModulo(tab, disc){
+  const mod = MODULOS[tab];
+  const d = (disc === undefined) ? (mod && mod.discActiva) : disc;
+  return d ? `${tab}::${d}` : tab;
+}
+
+function limpiarCargaModulo(tab){
+  Array.from(moduloDataCargada).forEach(k => { if(k === tab || k.startsWith(tab + "::")) moduloDataCargada.delete(k); });
+}
+
+function cambiarDisciplina(modKey, id){
+  const mod = MODULOS[modKey];
+  if(!mod || !mod.disciplinas) return;
+  mod.discActiva = (id && mod.disciplinas[id]) ? id : "";
+  const d = mod.disciplinas[mod.discActiva];
+  const chips = document.getElementById("chips-disciplina-" + modKey);
+  if(chips) chips.innerHTML = d
+    ? d.columnas.map(c => `<span class="col-pill">${c.label}</span>`).join("")
+    : `<span class="disc-vacio">Elige una disciplina para cargar sus columnas en la tabla.</span>`;
+  const nombre = document.getElementById("nombre-archivo-" + modKey);
+  if(nombre) nombre.textContent = d ? `${mod.endpoint || modKey}/${mod.discActiva}/actual.csv` : `${mod.endpoint || modKey}.csv`;
+  const filtro = document.querySelector(`#mod-${modKey} .toolbar input[type="text"]`);
+  if(filtro) filtro.value = "";
+  renderModulo(modKey);
+  actualizarBannerUltimaSubida(mod.endpoint || modKey, mod.discActiva);
+  cargarModuloDesdeServidor(modKey);
+}
+
 function agregarFila(modKey){
+  if(!exigirDisciplina(modKey)) return;
   const cols = MODULOS[modKey].columnas;
   const nueva = {};
   cols.forEach(c=>{ if(!c.calculado) nueva[c.key] = ""; });
@@ -1869,8 +2001,12 @@ async function cargarModuloDesdeSupabaseCSV(tab){
 
 async function cargarModuloDesdeServidor(tab){
   const mod = MODULOS[tab];
-  if(!mod || moduloDataCargada.has(tab)) return;
-  moduloDataCargada.add(tab);
+  if(!mod) return;
+  if(mod.disciplinas && !mod.discActiva){ renderModulo(tab); return; }
+  const claveCarga = claveCargaModulo(tab);
+  if(moduloDataCargada.has(claveCarga)) return;
+  moduloDataCargada.add(claveCarga);
+  const disciplina = mod.discActiva || "";
 
   const proyectoId = getProyectoId();
   const token = localStorage.getItem("obra360_token");
@@ -1889,14 +2025,14 @@ async function cargarModuloDesdeServidor(tab){
 
   try{
     const modParam = encodeURIComponent(mod.endpoint || tab);
-    const resp = await fetch(`${GATE_API_URL}/reporte?modulo=${modParam}&proyecto_id=${encodeURIComponent(proyectoId)}&_t=${Date.now()}`, {
+    const resp = await fetch(`${GATE_API_URL}/reporte?modulo=${modParam}&proyecto_id=${encodeURIComponent(proyectoId)}${disciplina ? "&disciplina=" + encodeURIComponent(disciplina) : ""}&_t=${Date.now()}`, {
       headers: token ? { "Authorization": `Bearer ${token}` } : {},
       cache: "no-store"
     });
     if(!resp.ok){
       const err = await resp.json().catch(()=>({}));
       console.error("Error cargando " + tab, resp.status, err);
-      moduloDataCargada.delete(tab);
+      moduloDataCargada.delete(claveCarga);
       alert("⚠️ No se pudieron cargar los datos de " + mod.label + ": " + mensajeErrorApi(err, resp));
       return;
     }
@@ -2038,8 +2174,8 @@ function navegarA(tab){
   }
 
   if (MODULOS[tab]) {
-    moduloDataCargada.delete(tab);
-    actualizarBannerUltimaSubida(MODULOS[tab].endpoint || tab);
+    limpiarCargaModulo(tab);
+    actualizarBannerUltimaSubida(MODULOS[tab].endpoint || tab, MODULOS[tab].discActiva || "");
   }
   cargarModuloDesdeServidor(tab);
 }
@@ -2108,6 +2244,7 @@ async function cargarPermisoAvanceSemanal() {
 // ============================================================
 
 document.getElementById("btn-importar").addEventListener("click", ()=>{
+  if(!exigirDisciplina(moduloActivo)) return;
   document.getElementById("file-importar").click();
 });
 
@@ -2174,6 +2311,9 @@ function sugerirColumna(encabezado, cols){
   const h = norm(encabezado);
   let m = cols.find(c=>norm(c.label)===h || norm(c.key)===h);
   if(m) return m.key;
+  const hn = normClave(encabezado);
+  m = cols.find(c=>normClave(c.label)===hn || normClave(c.key)===hn);
+  if(m) return m.key;
   m = cols.find(c=> h.includes(norm(c.label).slice(0,4)));
   return m ? m.key : "(Ignorar columna)";
 }
@@ -2228,7 +2368,7 @@ function confirmarMapeo(){
   const nuevasFilas = filasArchivo.filter(f=>f.some(v=>v!=="")).map(fila=>{
     const obj = {};
     Object.keys(mapeo).forEach(idx=>{
-      if(mapeo[idx]!=="(Ignorar columna)") obj[mapeo[idx]] = fila[idx];
+      if(mapeo[idx]!=="(Ignorar columna)") obj[mapeo[idx]] = valorCelda(cols, mapeo[idx], fila[idx]);
     });
     return obj;
   });
@@ -2420,6 +2560,7 @@ async function guardarModuloActivo(){
 
   const mod = MODULOS[modKey];
   if(!mod) return;
+  if(!exigirDisciplina(modKey)) return;
 
   const token = localStorage.getItem("obra360_token");
   const headers = token ? { "Authorization": `Bearer ${token}` } : {};
@@ -2486,22 +2627,27 @@ async function guardarModuloActivo(){
   
   const csv = datosAcsv(modKey, stKey);
   const blob = new Blob([csv], {type:"text/csv"});
-  const nombreArchivo = (mod.endpoint||modKey) + ".csv";
+  const disciplinaGuardada = mod.discActiva || "";
+  const nombreArchivo = (mod.endpoint||modKey) + (disciplinaGuardada ? "_" + disciplinaGuardada : "") + ".csv";
 
   const formData = new FormData();
   formData.append("file", blob, nombreArchivo);
   formData.append("modulo", mod.endpoint||modKey);
   formData.append("proyecto_id", proyectoId);
+  if(disciplinaGuardada) formData.append("disciplina", disciplinaGuardada);
 
   try{
     const res = await fetch(uploadUrl, { method:"POST", headers, body: formData, cache: "no-store" });
     const data = await res.json().catch(()=>({}));
     if(!res.ok || data.error){ alert("❌ No se guardó: " + mensajeErrorApi(data, res)); return; }
-    alert("✅ Guardado correctamente: " + (data.archivo || nombreArchivo) + (data.fusionado ? " | Fusionado: " + data.fusionado : ""));
+    let avisos = "";
+    if(data.filas_sin_numero) avisos += `\n⚠️ ${data.filas_sin_numero} fila(s) sin Número NO se fusionaron (la columna Número es obligatoria).`;
+    if(data.filas_duplicadas) avisos += `\n⚠️ ${data.filas_duplicadas} Número(s) repetidos: se conservó el último.`;
+    alert("✅ Guardado correctamente: " + (data.archivo || nombreArchivo) + (data.fusionado ? " | Fusionado: " + data.fusionado : "") + avisos);
 
-    moduloDataCargada.delete(modKey);
+    moduloDataCargada.delete(claveCargaModulo(modKey, disciplinaGuardada));
     await cargarModuloDesdeServidor(modKey);
-    actualizarBannerUltimaSubida(mod.endpoint||modKey);
+    actualizarBannerUltimaSubida(mod.endpoint||modKey, mod.discActiva || "");
   }catch(err){
     alert("❌ Error de conexión al guardar. Revisa tu conexión o intenta de nuevo.");
   }
@@ -2510,6 +2656,8 @@ async function guardarModuloActivo(){
 function exportarCSV(){
   const modKey = moduloActivo;
   if(modKey === "inicio"){ alert("Selecciona un módulo de captura para exportar."); return; }
+  if(!MODULOS[modKey]){ alert("Este módulo no se exporta como CSV."); return; }
+  if(!exigirDisciplina(modKey)) return;
   
   let stKey = null;
   const mod = MODULOS[modKey];
@@ -2521,7 +2669,7 @@ function exportarCSV(){
   const blob = new Blob([csv], {type:"text/csv"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = (MODULOS[modKey].endpoint||modKey)+".csv";
+  a.download = (MODULOS[modKey].endpoint||modKey) + (MODULOS[modKey].discActiva ? "_" + MODULOS[modKey].discActiva : "") + ".csv";
   a.click();
 }
 
