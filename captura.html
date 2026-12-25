@@ -1204,6 +1204,12 @@ const DISCIPLINAS_MATERIALES_DEF = [
   {id:"terracerias", label:"Terracerías", cols:["Número","Type Name","Unidad","Cantidad","Caracteristicas","Costo Material","Costo Equipo","Costo M.O.","Costo Total"]}
 ];
 
+// element_id: visible solo para el admin
+const COL_ELEMENT_ID = {
+  key: "element_id", label: "element_id",
+  get hidden(){ return localStorage.getItem("obra360_es_admin") !== "1"; }
+};
+
 const DISCIPLINAS_MATERIALES = {};
 DISCIPLINAS_MATERIALES_DEF.forEach(d => {
   DISCIPLINAS_MATERIALES[d.id] = {
@@ -1214,7 +1220,7 @@ DISCIPLINAS_MATERIALES_DEF.forEach(d => {
       if (key === "numero") col.esLlave = true;
       else if (NUM_KEYS_MATERIALES.has(key)) col.tipo = "num";
       return col;
-    }),
+    }).flatMap(col => col.esLlave ? [col, COL_ELEMENT_ID] : [col]),
     datos: []
   };
 });
@@ -1893,7 +1899,7 @@ function cambiarDisciplina(modKey, id){
   const d = mod.disciplinas[mod.discActiva];
   const chips = document.getElementById("chips-disciplina-" + modKey);
   if(chips) chips.innerHTML = d
-    ? d.columnas.map(c => `<span class="col-pill">${c.label}</span>`).join("")
+    ? d.columnas.filter(c => !c.hidden).map(c => `<span class="col-pill">${c.label}</span>`).join("")
     : `<span class="disc-vacio">Elige una disciplina para cargar sus columnas en la tabla.</span>`;
   const nombre = document.getElementById("nombre-archivo-" + modKey);
   if(nombre) nombre.textContent = d ? `${mod.endpoint || modKey}/${mod.discActiva}/actual.csv` : `${mod.endpoint || modKey}.csv`;
@@ -2329,6 +2335,7 @@ function abrirModalMapeo(){
   } else {
     cols = mod.columnas;
   }
+  if(mod.disciplinas) cols = cols.filter(c => !c.hidden);
   
   const cont = document.getElementById("modal-mapeo-body");
   cont.innerHTML = "";
@@ -2340,7 +2347,7 @@ function abrirModalMapeo(){
         <span>→</span>
         <select data-idx="${idx}">
           ${cols.map(c=>`<option value="${c.key}" ${c.key===sugerida?"selected":""}>${c.label}</option>`).join("")}
-          <option value="(Ignorar columna)">(Ignorar columna)</option>
+          <option value="(Ignorar columna)" ${sugerida==="(Ignorar columna)"?"selected":""}>(Ignorar columna)</option>
         </select>
       </div>`);
   });
@@ -2625,6 +2632,12 @@ async function guardarModuloActivo(){
     stKey = subtabActivo[modKey] || Object.keys(mod.subtabs)[0];
   }
   
+  if(mod.disciplinas && localStorage.getItem("obra360_es_admin") === "1" &&
+     !mod.datos.some(r => String(r.element_id ?? "").trim() !== "")){
+    alert("⚠️ La columna element_id está vacía. Importa primero tu archivo de admin. No se guardó nada.");
+    return;
+  }
+
   const csv = datosAcsv(modKey, stKey);
   const blob = new Blob([csv], {type:"text/csv"});
   const disciplinaGuardada = mod.discActiva || "";
